@@ -193,10 +193,9 @@ class AgentEditor {
         </div></div>
       </div>
       <label class="field"><span>اسم الوكيل</span><input name="name" value="${esc(a.name)}" autocomplete="off" required></label>
-      <div class="row2">
-        <label class="field"><span>رقم الوكالة</span><input name="agency" value="${esc(a.agency)}" inputmode="numeric" dir="ltr"></label>
-        <label class="field"><span>المركز</span><select name="center">${s.centers.map(c => `<option value="${c.no}" ${c.no === a.center ? 'selected' : ''}>${esc(c.name)} - ${c.no}</option>`).join('')}</select></label>
-      </div>
+      <div class="field"><span>الوكالات</span><div class="ag-list"></div>
+        <button type="button" class="btn ghost sm ag-add">${Icons.get('plus')} إضافة وكالة</button></div>
+      <label class="field"><span>المركز</span><select name="center">${s.centers.map(c => `<option value="${c.no}" ${c.no === a.center ? 'selected' : ''}>${esc(c.name)} - ${c.no}</option>`).join('')}</select></label>
       <label class="field"><span>العنوان</span><input name="address" value="${esc(a.address)}" autocomplete="off"></label>
       <label class="field"><span>رقم الهاتف</span>
         <span class="phone-line"><input name="phone" value="${esc(a.phone)}" inputmode="tel" dir="ltr" autocomplete="off">
@@ -204,6 +203,8 @@ class AgentEditor {
       <div class="field"><span>موقع الوكيل</span><div class="loc-slot"></div></div>
       <label class="field"><span>ملاحظات عن الوكيل</span><textarea name="notes" rows="3" placeholder="${this.mode === 'view' ? '' : 'اكتب ملاحظاتك هنا'}">${esc(a.notes)}</textarea></label>
       <div class="editor-actions"></div>`;
+    this.ags = (a.agencies || []).map(x => ({ ...x }));
+    $('.ag-add', el).addEventListener('click', () => { this.ags.push({ no: '', kind: 'food' }); this.renderAgs(); const L = $$('.ag-no', el); L[L.length - 1].focus(); });
     this.attach = new Attach({ loc: a.loc || null }, { photoOn: false, locLabel: 'تسجيل موقع الوكيل الحالي' });
     $('.loc-slot', el).append(this.attach.el);
     this.gauge = new Gauge(a.rating);
@@ -213,6 +214,23 @@ class AgentEditor {
     this.slider.addEventListener('input', () => { this.gauge.set(this.slider.value); this.paintSlider(); });
     this.setMode(this.mode);
     return el;
+  }
+
+  renderAgs() {
+    const list = $('.ag-list', this.el), editing = this.mode !== 'view';
+    list.innerHTML = '';
+    if (!this.ags.length) list.innerHTML = '<p class="muted ag-empty">لا توجد وكالة مسجلة</p>';
+    this.ags.forEach((x, i) => {
+      const row = h('div', { class: `ag-row k-${x.kind}` });
+      row.innerHTML = `<select class="ag-kind" aria-label="نوع الوكالة"><option value="food">غذائية</option><option value="flour">طحين</option></select>
+        <input class="ag-no" dir="ltr" inputmode="numeric" aria-label="رقم الوكالة" placeholder="رقم الوكالة"><button type="button" class="icon-btn ag-del" aria-label="حذف الوكالة">${Icons.get('trash')}</button>`;
+      const k = $('.ag-kind', row), n = $('.ag-no', row);
+      k.value = x.kind; n.value = x.no; k.disabled = n.disabled = !editing;
+      k.addEventListener('change', () => { x.kind = k.value; row.className = `ag-row k-${x.kind}`; });
+      n.addEventListener('input', () => { x.no = n.value; });
+      $('.ag-del', row).addEventListener('click', () => { this.ags.splice(i, 1); this.renderAgs(); });
+      list.append(row);
+    });
   }
 
   paintSlider() {
@@ -225,7 +243,8 @@ class AgentEditor {
     this.mode = mode;
     const editing = mode !== 'view';
     this.el.classList.toggle('editing', editing);
-    $$('input:not([type=range]),textarea,select', this.el).forEach(f => { f.disabled = !editing; });
+    this.renderAgs();
+    $$('input:not([type=range]):not(.ag-no),textarea,select:not(.ag-kind)', this.el).forEach(f => { f.disabled = !editing; });
     this.slider.disabled = !editing;
     const act = $('.editor-actions', this.el);
     act.innerHTML = '';
@@ -241,7 +260,8 @@ class AgentEditor {
 
   cancel() {
     const a = this.agent;
-    ['name', 'agency', 'center', 'address', 'phone', 'notes'].forEach(k => { $(`[name=${k}]`, this.el).value = a[k] || ''; });
+    ['name', 'center', 'address', 'phone', 'notes'].forEach(k => { $(`[name=${k}]`, this.el).value = a[k] || ''; });
+    this.ags = (a.agencies || []).map(x => ({ ...x })); this.renderAgs();
     this.attach.loc = a.loc || null;
     this.slider.value = Tier.clamp(a.rating); this.paintSlider(); this.gauge.set(a.rating);
     this.onCancel && this.onCancel();
@@ -249,7 +269,7 @@ class AgentEditor {
 
   read() {
     const g = n => $(`[name=${n}]`, this.el).value.trim();
-    return { name: g('name'), agency: g('agency'), center: g('center'), address: g('address'), phone: g('phone'), notes: g('notes'), rating: Tier.clamp(this.slider.value), loc: this.attach.loc };
+    return { name: g('name'), agencies: this.ags.filter(x => x.no.trim()).map(x => ({ no: x.no.trim(), kind: x.kind })), center: g('center'), address: g('address'), phone: g('phone'), notes: g('notes'), rating: Tier.clamp(this.slider.value), loc: this.attach.loc };
   }
 
   save() {
@@ -269,8 +289,13 @@ class AgentModal {
     const bar = h('div', { class: 'modal-bar' });
     const title = h('h2', {}, a.name);
     const pen = h('button', { class: 'icon-btn pen', 'aria-label': 'تعديل المعلومات', 'aria-pressed': 'false', html: Icons.get('pencil') });
+    const prn = h('button', { class: 'icon-btn', 'aria-label': 'طباعة تقرير الوكيل', html: Icons.get('printer') });
     const close = h('button', { class: 'icon-btn', 'aria-label': 'إغلاق', html: Icons.get('close') });
-    bar.append(title, pen, close);
+    bar.append(title, prn, pen, close);
+    prn.addEventListener('click', async () => {
+      const o = await Printer.ask({ single: true });
+      if (o) Printer.run('تقرير الوكيل', store.agent(id).name, store.agentReport(store.agent(id)), { ...o, violDates: true });
+    });
     const editor = new AgentEditor(store, a, {
       mode: 'view',
       onCancel: () => toggle(false),
@@ -334,7 +359,7 @@ class AgentsView extends View {
     $('.chips', el).addEventListener('click', e => { const c = e.target.closest('.chip'); if (!c) return; this.tier = c.dataset.t; $$('.chip', el).forEach(x => x.classList.toggle('on', x === c)); this.apply(); });
     this.sortSel.addEventListener('change', () => this.apply());
     this.norm = new Map();
-    s.agents.forEach(a => this.norm.set(a.id, Fmt.norm([a.name, a.address, a.phone, a.agency, a.center].join(' '))));
+    s.agents.forEach(a => this.norm.set(a.id, AgentsView.hay(a)));
     let t;
     this.q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => this.apply(), 140); });
     this.sel.addEventListener('change', () => this.apply());
@@ -345,6 +370,8 @@ class AgentsView extends View {
     this.apply();
     return el;
   }
+
+  static hay(a) { return Fmt.norm([a.name, a.address, a.phone, a.center, ...(a.agencies || []).map(x => x.no)].join(' ')); }
 
   apply() {
     const q = Fmt.norm(this.q.value).split(' ').filter(Boolean), c = this.sel.value;
@@ -370,7 +397,8 @@ class AgentsView extends View {
   refreshChanged() {
     $$('.agent', this.list).forEach(r => {
       const a = this.store.agent(+r.dataset.id); if (!a) { r.remove(); return; }
-      this.norm.set(a.id, Fmt.norm([a.name, a.address, a.phone, a.agency, a.center].join(' ')));
+      this.norm.set(a.id, AgentsView.hay(a));
+      $('.kchips', r).innerHTML = Kind.chips(a);
       $('h3', r).textContent = a.name;
       Balloon.update($('.balloon', r), a.rating);
       $('.addr', r).textContent = a.address || 'لا يوجد عنوان';
@@ -395,11 +423,12 @@ class AgentsView extends View {
         <span class="chev">${Icons.get('chev')}</span>
       </div>
       <div class="agent-body"><div class="inner">
-        <p class="addr"></p><div class="phone-box"></div>
+        <p class="addr"></p><div class="kchips"></div><div class="phone-box"></div>
         <p class="hint muted">اضغط مرة أخرى على البطاقة لعرض كل التفاصيل</p>
       </div></div>`;
     $('h3', el).textContent = a.name;
     $('.addr', el).textContent = a.address || 'لا يوجد عنوان';
+    $('.kchips', el).innerHTML = Kind.chips(a);
     this.fillPhone(el, a);
     const head = $('.agent-head', el);
     const toggle = on => { el.classList.toggle('open', on); head.setAttribute('aria-expanded', on); };
@@ -427,7 +456,7 @@ class AddAgentView extends View {
   render() {
     const el = h('section', { class: 'add' });
     el.append(this.header('إضافة وكيل', { back: '#/home' }));
-    const blank = { name: '', agency: '', center: this.store.centers[0].no, address: '', phone: '', notes: '', rating: 50 };
+    const blank = { name: '', agencies: [{ no: '', kind: 'food' }], center: this.store.centers[0].no, address: '', phone: '', notes: '', rating: 50 };
     const ed = new AgentEditor(this.store, blank, {
       mode: 'create',
       onSave: d => {
@@ -471,7 +500,13 @@ class VisitsRunView extends View {
     if (!s.centers.some(c => c.no === center)) { setTimeout(() => this.app.go('#/visits'), 0); return h('div'); }
     this.center = center;
     const el = h('section', { class: 'visits-run' });
-    el.append(this.header(s.centerName(center), { back: '#/visits' }));
+    el.append(this.header(s.centerName(center), { back: '#/visits', actions: `<button class="icon-btn" data-act="print" aria-label="طباعة تقرير الزيارات">${Icons.get('printer')}</button>` }));
+    $('[data-act=print]', el).addEventListener('click', async () => {
+      const rows = s.visitedRows(center);
+      if (!rows.length) return Toast.show('لا توجد زيارات لطباعتها بعد', 'error');
+      const o = await Printer.ask();
+      if (o) Printer.run('تقرير زيارة وكلاء التموين', `مركز تموين ${s.centerName(center)} - ${center}`, rows, o);
+    });
     el.insertAdjacentHTML('beforeend', `
       <div class="progress"><div class="bar"><i></i></div><span class="ptxt"></span></div>
       <div class="list"></div>
@@ -485,7 +520,7 @@ class VisitsRunView extends View {
 
   row(a) {
     const r = h('article', { class: 'vrow', 'data-id': a.id });
-    r.innerHTML = `<span class="bal"></span><div class="vmain"><h3></h3><p class="muted"></p></div><div class="vact"></div>`;
+    r.innerHTML = `<span class="bal"></span><div class="vmain"><h3></h3><div class="kchips sm">${Kind.chips(a)}</div><p class="muted"></p></div><div class="vact"></div>`;
     $('h3', r).textContent = a.name;
     $('p', r).textContent = a.address || '';
     this.paint(r, a);
@@ -577,10 +612,15 @@ class TripResult {
         <div><dt>مخالفون</dt><dd>${trip.violated}</dd></div>
         <div><dt>المدة</dt><dd>${esc(Fmt.duration(trip.at - trip.startedAt))}</dd></div>
       </dl>
-      <button class="btn primary wide">تم</button>`;
+      <div class="dlg-actions">${trip.rows ? `<button class="btn primary wide" data-a="print">${Icons.get('printer')} طباعة التقرير</button>` : ''}<button class="btn ${trip.rows ? 'ghost' : 'primary'} wide" data-a="done">تم</button></div>`;
     const g = new Gauge(0); $('.gslot', node).append(g.el);
     const m = Modal.open(node, { variant: 'sheet' });
-    $('.btn', node).addEventListener('click', () => m.close());
+    $('[data-a=done]', node).addEventListener('click', () => m.close());
+    const pb = $('[data-a=print]', node);
+    pb && pb.addEventListener('click', async () => {
+      const o = await Printer.ask();
+      if (o) Printer.run('تقرير زيارة وكلاء التموين', `مركز تموين ${s.centerName(trip.center)} - ${trip.center}`, trip.rows, o);
+    });
     setTimeout(() => g.animateTo(trip.score, 1800), 380);
   }
 }

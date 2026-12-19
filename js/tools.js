@@ -8,6 +8,7 @@ Object.assign(Icons.p, {
   history: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/>',
   upload: '<path d="M12 15V4M7.500 8 12 3.500 16.500 8M5 20h14"/>',
   sheet: '<rect x="4" y="3.500" width="16" height="17" rx="2"/><path d="M4 9h16M4 14.500h16M10 9v11.500"/>',
+  printer: '<path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="8" rx="2"/><path d="M7 14h10v6H7z"/>',
   key: '<circle cx="8" cy="15" r="3.500"/><path d="m10.500 12.500 8-8M15 8l2.500 2.500"/>'
 });
 
@@ -162,5 +163,80 @@ class Xlsx {
     end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
     end.setUint32(12, cdSize, true); end.setUint32(16, off, true);
     return new Blob([...chunks, ...central, new Uint8Array(end.buffer)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+}
+
+/* ---------- طباعة التقارير بتصميم جدول إكسل ---------- */
+class Printer {
+  static ask({ single = false } = {}) {
+    return new Promise(res => {
+      let out = null;
+      const notes = h('input', { type: 'checkbox' }), only = h('input', { type: 'checkbox' });
+      const node = h('div', { class: 'dlg' },
+        h('h2', {}, 'طباعة التقرير'),
+        h('p', {}, 'الأعمدة: اسم الوكيل، تاريخ الزيارة، المخالفات.'),
+        h('label', { class: 'check' }, notes, h('span', {}, 'إضافة عمود ملاحظات الوكيل')),
+        single ? null : h('label', { class: 'check' }, only, h('span', {}, 'طباعة الوكلاء المخالفين فقط')),
+        h('div', { class: 'dlg-actions' },
+          h('button', { class: 'btn primary', onclick: () => { out = { notes: notes.checked, onlyViol: only.checked }; m.close(); } }, h('span', { html: Icons.get('printer') }), 'طباعة'),
+          h('button', { class: 'btn ghost', onclick: () => m.close() }, 'إلغاء')));
+      const m = Modal.open(node, { variant: 'dialog', onClose: () => res(out) });
+    });
+  }
+
+  static async run(title, subtitle, rows, opts = {}) {
+    if (opts.onlyViol) rows = rows.filter(r => r.viols.length);
+    if (!rows.length) { Toast.show('لا توجد بيانات لطباعتها', 'error'); return; }
+    const url = f => new URL(f, document.baseURI).href;
+    const e = esc, withNotes = !!opts.notes;
+    const bad = rows.filter(r => r.viols.length).length;
+    const dt = ts => ts ? Fmt.when(ts) : '<span class="no">لم تتم الزيارة</span>';
+    const body = rows.map((r, i) => `<tr>
+      <td class="n">${i + 1}</td><td class="nm">${e(r.name)}</td><td class="dt">${r.at ? e(Fmt.when(r.at)) : '<span class="no">لم تتم الزيارة</span>'}</td>
+      <td class="vl">${r.viols.length ? r.viols.map(v => `<div class="v">${e(v.type)}${opts.violDates ? `<small> (${e(Fmt.when(v.at))})</small>` : ''}</div>`).join('') : '<span class="ok">لا توجد مخالفة</span>'}</td>
+      ${withNotes ? `<td class="nt">${e(r.notes || '')}</td>` : ''}</tr>`).join('');
+    const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${e(title)}</title><style>
+      @font-face{font-family:"Readex Pro";src:url(${url('fonts/readex-arabic.woff2')}) format("woff2");font-weight:100 700;unicode-range:U+0600-06FF,U+0750-077F,U+FB50-FDFF,U+FE70-FEFF,U+200C-200F}
+      @font-face{font-family:"Readex Pro";src:url(${url('fonts/readex-latin.woff2')}) format("woff2");font-weight:100 700;unicode-range:U+0000-00FF,U+2000-206F}
+      @page{size:A4;margin:13mm 12mm}
+      *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+      body{margin:0;font:400 11pt/1.55 "Readex Pro",Tahoma,Arial,sans-serif;color:#14213d}
+      .hd{display:flex;justify-content:space-between;align-items:flex-end;padding:0 0 10px;margin-bottom:12px;border-bottom:3px solid #1e3a8a}
+      h1{margin:0;font:700 19pt/1.3 "Readex Pro",Tahoma,sans-serif;color:#1e3a8a}
+      .sub{margin:2px 0 0;font-size:11.5pt;color:#44557d}
+      .meta{font-size:9pt;color:#6b7a9c;text-align:left;line-height:1.6}
+      table{width:100%;border-collapse:collapse;table-layout:fixed;border:1.5px solid #1e3a8a}
+      thead{display:table-header-group}
+      th{background:#1e3a8a;color:#fff;font-weight:600;font-size:10.5pt;padding:7px 8px;border:1px solid #1e3a8a;text-align:center}
+      td{padding:6px 8px;border:1px solid #b9c7e6;vertical-align:middle;word-wrap:break-word}
+      tr{page-break-inside:avoid}
+      tbody tr:nth-child(even) td{background:#f1f5fd}
+      .n{width:34px;text-align:center;color:#6b7a9c}
+      .nm{width:${withNotes ? '27%' : '36%'};font-weight:600}
+      .dt{width:${withNotes ? '19%' : '22%'};text-align:center;font-size:10pt}
+      .vl{font-size:10.5pt}
+      .nt{width:22%;font-size:10pt;color:#44557d}
+      .ok{color:#15803d;font-weight:500}
+      .no{color:#9aa6c2}
+      .v{color:#b42318;font-weight:500;padding:1px 0}
+      .v+.v{border-top:1px dashed #f0c4bf;margin-top:2px;padding-top:3px}
+      .v small{color:#8a5a55;font-weight:400}
+      .sum{display:flex;gap:10px;margin-top:12px;font-size:10.5pt}
+      .sum div{flex:1;padding:7px 10px;border:1px solid #b9c7e6;background:#f8faff;text-align:center}
+      .sum b{display:block;font-size:14pt;color:#1e3a8a}
+      </style></head><body>
+      <div class="hd"><div><h1>${e(title)}</h1><p class="sub">${e(subtitle)}</p></div><div class="meta">تاريخ الطباعة<br>${e(Fmt.when(Date.now()))}</div></div>
+      <table><colgroup><col style="width:34px"></colgroup><thead><tr><th class="n" style="color:#fff">ت</th><th>اسم الوكيل</th><th>تاريخ الزيارة</th><th>المخالفات</th>${withNotes ? '<th>ملاحظات</th>' : ''}</tr></thead><tbody>${body}</tbody></table>
+      <div class="sum"><div><b>${rows.length}</b>عدد الوكلاء</div><div><b>${rows.length - bad}</b>بلا مخالفات</div><div><b>${bad}</b>عليهم مخالفات</div></div>
+      </body></html>`;
+    const f = h('iframe', { class: 'print-frame', 'aria-hidden': 'true', tabindex: '-1' });
+    document.body.append(f);
+    const d = f.contentDocument; d.open(); d.write(html); d.close();
+    try { await d.fonts.ready; } catch (e2) {}
+    setTimeout(() => {
+      try { f.contentWindow.focus(); f.contentWindow.print(); }
+      catch (e3) { Toast.show('تعذرت الطباعة من هذا المتصفح', 'error'); }
+      setTimeout(() => f.remove(), 120000);
+    }, 400);
   }
 }

@@ -56,9 +56,20 @@ class Fmt {
     const hh = Math.floor(m / 60), mm = m % 60;
     return mm ? `${hh} ساعة و${mm} دقيقة` : `${hh} ساعة`;
   }
+  static key(s) {
+    return String(s || '').replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, '');
+  }
   static norm(s) {
     return String(s || '').toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, '')
       .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim();
+  }
+}
+
+/* أنواع الوكالات */
+class Kind {
+  static LABEL = { food: 'غذائية', flour: 'طحين' };
+  static chips(a) {
+    return (a.agencies || []).map(x => `<span class="kchip k-${x.kind}"><b>${Kind.LABEL[x.kind] || ''}</b><span dir="ltr">${esc(x.no)}</span></span>`).join('');
   }
 }
 

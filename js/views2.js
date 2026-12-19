@@ -148,14 +148,15 @@ class SettingsView extends View {
 
   excel() {
     const s = this.store;
-    const agents = [['اسم الوكيل', 'رقم الوكالة', 'المركز', 'رقم المركز', 'العنوان', 'الهاتف', 'التقييم', 'ملاحظات', 'الموقع']];
-    s.agents.forEach(a => agents.push([a.name, a.agency, s.centerName(a.center), a.center, a.address, a.phone, a.rating, a.notes || '', a.loc ? `${a.loc.lat}, ${a.loc.lng}` : '']));
+    const agents = [['اسم الوكيل', 'وكالة الغذائية', 'وكالة الطحين', 'المركز', 'رقم المركز', 'العنوان', 'الهاتف', 'التقييم', 'ملاحظات', 'الموقع']];
+    const ag = (a, k) => (a.agencies || []).filter(x => x.kind === k).map(x => x.no).join(' / ');
+    s.agents.forEach(a => agents.push([a.name, ag(a, 'food'), ag(a, 'flour'), s.centerName(a.center), a.center, a.address, a.phone, a.rating, a.notes || '', a.loc ? `${a.loc.lat}, ${a.loc.lng}` : '']));
     const viol = [['الوكيل', 'المركز', 'نوع المخالفة', 'التاريخ والوقت', 'الموقع', 'صورة مرفقة']];
     [...s.violations].sort((a, b) => b.at - a.at).forEach(v => { const a = s.agent(v.agentId); if (a) viol.push([a.name, s.centerName(a.center), v.type, Fmt.when(v.at), v.loc ? `${v.loc.lat}, ${v.loc.lng}` : '', v.photo ? 'نعم' : 'لا']); });
     const trips = [['المركز', 'التاريخ والوقت', 'عدد الوكلاء', 'المخالفون', 'التقييم', 'المدة']];
     [...s.db.trips].sort((a, b) => b.at - a.at).forEach(t => trips.push([s.centerName(t.center), Fmt.when(t.at), t.total, t.violated, t.score, Fmt.duration(t.at - t.startedAt)]));
     const blob = Xlsx.build([
-      { name: 'الوكلاء', rows: agents, widths: [32, 12, 18, 10, 28, 24, 9, 30, 22] },
+      { name: 'الوكلاء', rows: agents, widths: [32, 14, 14, 18, 10, 28, 24, 9, 30, 22] },
       { name: 'المخالفات', rows: viol, widths: [32, 18, 40, 24, 22, 12] },
       { name: 'الرحلات', rows: trips, widths: [18, 24, 12, 10, 9, 16] }
     ]);

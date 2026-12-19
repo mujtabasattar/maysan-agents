@@ -12,12 +12,41 @@ class Store extends EventTarget {
   load() {
     let d = null;
     try { d = JSON.parse(localStorage.getItem(Store.KEY)); } catch (e) { d = null; }
-    if (d && Array.isArray(d.agents)) return d;
+    if (d && Array.isArray(d.agents)) return Store.migrate(d);
+    return Store.fresh();
+  }
+
+  static fresh() {
     return {
-      centers: SEED.centers,
-      agents: SEED.agents.map(a => ({ ...a, rating: 50, notes: '' })),
+      ver: 2, centers: SEED.centers,
+      agents: SEED.agents.map(a => ({ ...a, rating: 50, notes: '', loc: null })),
       visits: {}, tripStart: {}, violations: [], trips: [], seq: { viol: 1, trip: 1 }
     };
+  }
+
+  /* ترحيل النسخ القديمة (وكالة واحدة لكل سطر) إلى البنية الجديدة (وكالات متعددة) */
+  static migrate(old) {
+    if (old.ver === 2) return old;
+    const db = Store.fresh();
+    db.tripStart = old.tripStart || {}; db.trips = old.trips || []; db.seq = old.seq || db.seq;
+    const byKey = new Map(db.agents.map(a => [a.center + '|' + Fmt.key(a.name), a]));
+    const map = new Map();
+    let next = db.agents.reduce((m, a) => Math.max(m, a.id), 0) + 1;
+    for (const o of old.agents) {
+      const k = o.center + '|' + Fmt.key(o.name);
+      let t = byKey.get(k);
+      if (!t) {
+        t = { id: next++, center: o.center, name: o.name, address: o.address || '', phone: o.phone || '', agencies: o.agency ? [{ no: o.agency, kind: 'food' }] : [], rating: 50, notes: '', loc: null };
+        db.agents.push(t); byKey.set(k, t);
+      }
+      if (o.rating !== undefined && o.rating !== 50) t.rating = o.rating;
+      if (o.notes) t.notes = t.notes && t.notes !== o.notes ? t.notes + ' - ' + o.notes : o.notes;
+      if (o.loc) t.loc = o.loc;
+      map.set(o.id, t.id);
+    }
+    for (const [id, v] of Object.entries(old.visits || {})) { const n = map.get(+id); if (n) db.visits[n] = v; }
+    db.violations = (old.violations || []).filter(v => map.has(v.agentId)).map(v => ({ ...v, agentId: map.get(v.agentId) }));
+    return db;
   }
 
   save() {
@@ -37,7 +66,7 @@ class Store extends EventTarget {
   agentsOf(center) { return this.db.agents.filter(a => a.center === String(center)); }
   addAgent(d) {
     const id = this.db.agents.reduce((m, a) => Math.max(m, a.id), 0) + 1;
-    const a = { id, agency: '', center: '', name: '', address: '', phone: '', notes: '', rating: 50, ...d };
+    const a = { id, agencies: [], center: '', name: '', address: '', phone: '', notes: '', rating: 50, loc: null, ...d };
     this.db.agents.push(a); this.emit(); return a;
   }
   updateAgent(id, patch) { Object.assign(this.agent(id), patch); this.emit(); }
@@ -51,7 +80,7 @@ class Store extends EventTarget {
   importData(obj) {
     const d = obj && obj.app === 'maysan-agents' ? obj.data : null;
     if (!d || !Array.isArray(d.agents) || !Array.isArray(d.centers) || !Array.isArray(d.violations) || !Array.isArray(d.trips) || !d.visits || !d.seq) return false;
-    this.db = d; this.emit(); return true;
+    this.db = Store.migrate(d); this.emit(); return true;
   }
 
   /* المخالفات */
@@ -96,12 +125,33 @@ class Store extends EventTarget {
     const bad = list.filter(a => this.hasViolation(a.id)).length;
     const score = list.length ? Math.round((list.length - bad) / list.length * 100) : 0;
     const start = this.db.tripStart[center] || Date.now();
-    const trip = { id: this.db.seq.trip++, center: String(center), at: Date.now(), startedAt: start, total: list.length, violated: bad, score };
+    const rows = list.map(a => this.visitRow(a));
+    const trip = { id: this.db.seq.trip++, center: String(center), at: Date.now(), startedAt: start, total: list.length, violated: bad, score, rows };
     this.db.trips.push(trip);
     list.forEach(a => delete this.db.visits[a.id]);
     delete this.db.tripStart[center];
     this.emit();
     return trip;
+  }
+  /* سطر تقرير لوكيل: تاريخ الزيارة الحالية ومخالفاتها */
+  visitRow(a) {
+    const v = this.db.visits[a.id];
+    return { agentId: a.id, name: a.name, notes: a.notes || '', at: v ? v.at : null,
+      viols: v ? v.violIds.map(id => this.violation(id)).filter(Boolean).map(x => ({ type: x.type, at: x.at })) : [] };
+  }
+  visitedRows(center) { return this.agentsOf(center).filter(a => this.db.visits[a.id]).map(a => this.visitRow(a)); }
+  lastVisitAt(agentId) {
+    const v = this.db.visits[agentId];
+    if (v) return v.at;
+    for (let i = this.db.trips.length - 1; i >= 0; i--) {
+      const r = (this.db.trips[i].rows || []).find(x => x.agentId === agentId && x.at);
+      if (r) return r.at;
+    }
+    return null;
+  }
+  agentReport(a) {
+    return [{ name: a.name, notes: a.notes || '', at: this.lastVisitAt(a.id),
+      viols: this.db.violations.filter(x => x.agentId === a.id).sort((x, y) => y.at - x.at).map(x => ({ type: x.type, at: x.at })) }];
   }
   get lastTrip() { return this.db.trips[this.db.trips.length - 1]; }
 }
