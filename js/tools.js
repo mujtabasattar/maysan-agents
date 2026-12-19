@@ -168,20 +168,51 @@ class Xlsx {
 
 /* ---------- طباعة التقارير بتصميم جدول إكسل ---------- */
 class Printer {
-  static ask({ single = false } = {}) {
+  static ask({ single = false, forms = false } = {}) {
     return new Promise(res => {
-      let out = null;
+      let out = null, mode = 'table';
       const notes = h('input', { type: 'checkbox' }), only = h('input', { type: 'checkbox' });
-      const node = h('div', { class: 'dlg' },
-        h('h2', {}, 'طباعة التقرير'),
-        h('p', {}, 'الأعمدة: اسم الوكيل، تاريخ الزيارة، المخالفات.'),
+      const opts = h('div', { class: 'p-opts' },
         h('label', { class: 'check' }, notes, h('span', {}, 'إضافة عمود ملاحظات الوكيل')),
-        single ? null : h('label', { class: 'check' }, only, h('span', {}, 'طباعة الوكلاء المخالفين فقط')),
+        single ? null : h('label', { class: 'check' }, only, h('span', {}, 'طباعة الوكلاء المخالفين فقط')));
+      const choices = [['table', 'جدول ملخص', 'اسم الوكيل، تاريخ الزيارة، المخالفات']];
+      if (forms) choices.push(['forms', 'استمارات الوزارة', single ? 'استمارة آخر زيارة للوكيل مملوءة' : 'استمارة مملوءة لكل وكيل، صفحة لكل وكيل']);
+      if (forms && single) choices.push(['blank', 'استمارة فارغة', 'للتعبئة يدوياً، باسم الوكيل وأرقام وكالاته']);
+      const radios = choices.length > 1 ? h('div', { class: 'p-modes' }, choices.map(([v, t, d], i) =>
+        h('label', { class: 'p-mode' }, h('input', { type: 'radio', name: 'pm', value: v, checked: i === 0, onchange: () => { mode = v; opts.hidden = v !== 'table'; } }),
+          h('span', {}, h('strong', {}, t), h('small', {}, d))))) : null;
+      const node = h('div', { class: 'dlg' },
+        h('h2', {}, 'طباعة'), radios, opts,
         h('div', { class: 'dlg-actions' },
-          h('button', { class: 'btn primary', onclick: () => { out = { notes: notes.checked, onlyViol: only.checked }; m.close(); } }, h('span', { html: Icons.get('printer') }), 'طباعة'),
+          h('button', { class: 'btn primary', onclick: () => { out = { mode, notes: notes.checked, onlyViol: only.checked }; m.close(); } }, h('span', { html: Icons.get('printer') }), 'طباعة'),
           h('button', { class: 'btn ghost', onclick: () => m.close() }, 'إلغاء')));
       const m = Modal.open(node, { variant: 'dialog', onClose: () => res(out) });
     });
+  }
+
+  /* يوجّه الطلب: جدول ملخص، استمارات مملوءة، أو استمارة فارغة */
+  static dispatch(o, ctx) {
+    if (o.mode === 'forms') {
+      const items = ctx.rows.filter(r => r.form).map(r => ({ form: r.form, at: r.at, viols: r.viols }));
+      if (!items.length) return Toast.show('لا توجد استمارة محفوظة لهذه الزيارات', 'error');
+      return Printer.forms(items);
+    }
+    if (o.mode === 'blank') return Printer.forms([{ form: ctx.blank, at: null, viols: [] }]);
+    return Printer.run(ctx.title, ctx.subtitle, ctx.rows, { ...o, violDates: ctx.violDates });
+  }
+
+  static forms(items) { return Printer.frame(FormPrint.html(items)); }
+
+  static async frame(html) {
+    const f = h('iframe', { class: 'print-frame', 'aria-hidden': 'true', tabindex: '-1' });
+    document.body.append(f);
+    const d = f.contentDocument; d.open(); d.write(html); d.close();
+    try { await d.fonts.ready; await Promise.all([...d.images].map(i => i.decode().catch(() => {}))); } catch (e2) {}
+    setTimeout(() => {
+      try { f.contentWindow.focus(); f.contentWindow.print(); }
+      catch (e3) { Toast.show('تعذرت الطباعة من هذا المتصفح', 'error'); }
+      setTimeout(() => f.remove(), 120000);
+    }, 400);
   }
 
   static async run(title, subtitle, rows, opts = {}) {
@@ -229,14 +260,6 @@ class Printer {
       <table><colgroup><col style="width:34px"></colgroup><thead><tr><th class="n" style="color:#fff">ت</th><th>اسم الوكيل</th><th>تاريخ الزيارة</th><th>المخالفات</th>${withNotes ? '<th>ملاحظات</th>' : ''}</tr></thead><tbody>${body}</tbody></table>
       <div class="sum"><div><b>${rows.length}</b>عدد الوكلاء</div><div><b>${rows.length - bad}</b>بلا مخالفات</div><div><b>${bad}</b>عليهم مخالفات</div></div>
       </body></html>`;
-    const f = h('iframe', { class: 'print-frame', 'aria-hidden': 'true', tabindex: '-1' });
-    document.body.append(f);
-    const d = f.contentDocument; d.open(); d.write(html); d.close();
-    try { await d.fonts.ready; } catch (e2) {}
-    setTimeout(() => {
-      try { f.contentWindow.focus(); f.contentWindow.print(); }
-      catch (e3) { Toast.show('تعذرت الطباعة من هذا المتصفح', 'error'); }
-      setTimeout(() => f.remove(), 120000);
-    }, 400);
+    return Printer.frame(html);
   }
 }

@@ -35,8 +35,8 @@ class Splash {
     const y1 = H * 0.64, y2 = y1 + fs * 1.55;
     const drawText = (c, alpha = 1) => {
       c.save(); c.globalAlpha = alpha; c.font = font(fs); c.textAlign = 'center'; c.textBaseline = 'middle'; c.direction = 'rtl';
-      c.fillStyle = '#EAF1FF'; c.fillText(lines[0], W / 2, y1);
-      c.fillStyle = '#7FB0FF'; c.fillText(lines[1], W / 2, y2);
+      c.fillStyle = '#EEF8F6'; c.fillText(lines[0], W / 2, y1);
+      c.fillStyle = '#F2B84B'; c.fillText(lines[1], W / 2, y2);
       c.restore();
     };
 
@@ -67,7 +67,7 @@ class Splash {
             const e = 1 - Math.pow(1 - k, 4);
             const x = p.x0 + (p.x - p.x0) * e, y = p.y0 + (p.y - p.y0) * e;
             ctx.globalAlpha = (0.25 + 0.75 * k) * (1 - fade);
-            ctx.fillStyle = p.l ? '#7FB0FF' : '#EAF1FF';
+            ctx.fillStyle = p.l ? '#F2B84B' : '#EEF8F6';
             ctx.fillRect(x, y, 2.4, 2.4);
           }
           ctx.globalAlpha = 1;
@@ -293,8 +293,9 @@ class AgentModal {
     const close = h('button', { class: 'icon-btn', 'aria-label': 'إغلاق', html: Icons.get('close') });
     bar.append(title, prn, pen, close);
     prn.addEventListener('click', async () => {
-      const o = await Printer.ask({ single: true });
-      if (o) Printer.run('تقرير الوكيل', store.agent(id).name, store.agentReport(store.agent(id)), { ...o, violDates: true });
+      const o = await Printer.ask({ single: true, forms: true });
+      const ag = store.agent(id);
+      if (o) Printer.dispatch(o, { title: 'تقرير الوكيل', subtitle: ag.name, rows: store.agentReport(ag), violDates: true, blank: FormSpec.blank(store, ag) });
     });
     const editor = new AgentEditor(store, a, {
       mode: 'view',
@@ -504,8 +505,8 @@ class VisitsRunView extends View {
     $('[data-act=print]', el).addEventListener('click', async () => {
       const rows = s.visitedRows(center);
       if (!rows.length) return Toast.show('لا توجد زيارات لطباعتها بعد', 'error');
-      const o = await Printer.ask();
-      if (o) Printer.run('تقرير زيارة وكلاء التموين', `مركز تموين ${s.centerName(center)} - ${center}`, rows, o);
+      const o = await Printer.ask({ forms: true });
+      if (o) Printer.dispatch(o, { title: 'تقرير زيارة وكلاء التموين', subtitle: `مركز تموين ${s.centerName(center)} - ${center}`, rows });
     });
     el.insertAdjacentHTML('beforeend', `
       <div class="progress"><div class="bar"><i></i></div><span class="ptxt"></span></div>
@@ -533,7 +534,8 @@ class VisitsRunView extends View {
     if (v) {
       bal.innerHTML = Balloon.html(100, { size: 38, visit: true });
       const bad = this.store.hasViolation(a.id);
-      act.innerHTML = `<span class="done-tag ${bad ? 'bad' : ''}">${bad ? 'تمت - مخالفة' : 'تمت الزيارة'}</span><button class="icon-btn undo" aria-label="تراجع عن الزيارة">${Icons.get('undo')}</button>`;
+      act.innerHTML = `<span class="done-tag ${bad ? 'bad' : ''}">${bad ? 'تمت - مخالفة' : 'تمت الزيارة'}</span><button class="icon-btn frm" aria-label="استمارة الزيارة">${Icons.get('sheet')}</button><button class="icon-btn undo" aria-label="تراجع عن الزيارة">${Icons.get('undo')}</button>`;
+      $('.frm', act).addEventListener('click', () => VisitForm.open(this.app, a, { form: v.form, edit: true, onSubmit: f => this.store.updateVisitForm(a.id, f) }));
       $('.undo', act).addEventListener('click', async () => {
         const ok = await Dialog.confirm({ title: 'التراجع عن الزيارة؟', text: bad ? 'ستُحذف أيضاً المخالفة المسجلة في هذه الزيارة.' : 'سيعود الوكيل إلى قائمة غير المزارين.', ok: 'تراجع', danger: true });
         if (ok) { this.store.undoVisit(a.id); this.paint(r, a); this.sync(); }
@@ -541,20 +543,22 @@ class VisitsRunView extends View {
     } else {
       bal.innerHTML = Balloon.html(a.rating, { size: 34 });
       act.innerHTML = `<button class="btn visit">تمت الزيارة</button>`;
-      $('.visit', act).addEventListener('click', () => this.ask(a, r));
+      $('.visit', act).addEventListener('click', () => VisitForm.open(this.app, a, { onSubmit: f => this.ask(a, r, f) }));
     }
   }
 
-  ask(a, r) {
+  ask(a, r, form) {
+    const n = FormSpec.problems(form);
     const node = h('div', { class: 'dlg' },
       h('h2', {}, 'هل توجد مخالفات؟'), h('p', {}, a.name),
+      n ? h('p', { class: 'muted' }, `في الاستمارة ${n} إجابة سلبية.`) : null,
       h('div', { class: 'dlg-actions' },
-        h('button', { class: 'btn primary', onclick: () => { this.finish(a, r, []); m.close(); } }, 'لا'),
-        h('button', { class: 'btn danger-soft', onclick: () => { this.violation(a, r); m.close(); } }, 'نعم')));
+        h('button', { class: 'btn primary', onclick: () => { this.finish(a, r, [], form); m.close(); } }, 'لا'),
+        h('button', { class: 'btn danger-soft', onclick: () => { this.violation(a, r, form); m.close(); } }, 'نعم')));
     const m = Modal.open(node, { variant: 'dialog' });
   }
 
-  violation(a, r) {
+  violation(a, r, form) {
     const ta = h('textarea', { rows: 4, placeholder: 'اكتب نوع المخالفة', 'aria-label': 'نوع المخالفة' });
     const send = h('button', { class: 'btn primary', disabled: true }, 'إرسال');
     ta.addEventListener('input', () => { send.disabled = !ta.value.trim(); });
@@ -564,15 +568,15 @@ class VisitsRunView extends View {
       h('div', { class: 'dlg-actions' }, send, h('button', { class: 'btn ghost', onclick: () => m.close() }, 'إلغاء')));
     send.addEventListener('click', () => {
       const v = this.store.addViolation(a.id, ta.value.trim(), { photo: att.photo, loc: att.loc });
-      this.finish(a, r, [v.id]);
+      this.finish(a, r, [v.id], form);
       m.close();
     });
     const m = Modal.open(node, { variant: 'dialog' });
     setTimeout(() => ta.focus(), 300);
   }
 
-  finish(a, r, violIds) {
-    this.store.markVisit(a.id, violIds);
+  finish(a, r, violIds, form) {
+    this.store.markVisit(a.id, violIds, form);
     this.paint(r, a);
     this.sync();
     setTimeout(() => Burst.fire($('.balloon', r)), 120);
@@ -618,8 +622,8 @@ class TripResult {
     $('[data-a=done]', node).addEventListener('click', () => m.close());
     const pb = $('[data-a=print]', node);
     pb && pb.addEventListener('click', async () => {
-      const o = await Printer.ask();
-      if (o) Printer.run('تقرير زيارة وكلاء التموين', `مركز تموين ${s.centerName(trip.center)} - ${trip.center}`, trip.rows, o);
+      const o = await Printer.ask({ forms: true });
+      if (o) Printer.dispatch(o, { title: 'تقرير زيارة وكلاء التموين', subtitle: `مركز تموين ${s.centerName(trip.center)} - ${trip.center}`, rows: trip.rows });
     });
     setTimeout(() => g.animateTo(trip.score, 1800), 380);
   }

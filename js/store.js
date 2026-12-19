@@ -98,12 +98,21 @@ class Store extends EventTarget {
 
   /* الزيارات */
   visit(agentId) { return this.db.visits[agentId]; }
-  markVisit(agentId, violIds = []) {
+  markVisit(agentId, violIds = [], form = null) {
     const a = this.agent(agentId);
     if (!this.db.tripStart[a.center]) this.db.tripStart[a.center] = Date.now();
-    this.db.visits[agentId] = { at: Date.now(), violIds };
+    this.db.visits[agentId] = { at: Date.now(), violIds, form };
+    this.rememberBranch(a.center, form);
     this.emit();
   }
+  updateVisitForm(agentId, form) {
+    const v = this.db.visits[agentId]; if (!v) return;
+    v.form = form; this.rememberBranch(this.agent(agentId).center, form); this.emit();
+  }
+  rememberBranch(center, form) {
+    if (form && form.branch && form.branch.trim()) { this.db.branches = this.db.branches || {}; this.db.branches[center] = form.branch.trim(); }
+  }
+  branchOf(center) { return (this.db.branches || {})[center] || ''; }
   undoVisit(agentId) {
     const v = this.db.visits[agentId];
     if (v) v.violIds.forEach(id => { this.db.violations = this.db.violations.filter(x => x.id !== id); });
@@ -136,7 +145,7 @@ class Store extends EventTarget {
   /* سطر تقرير لوكيل: تاريخ الزيارة الحالية ومخالفاتها */
   visitRow(a) {
     const v = this.db.visits[a.id];
-    return { agentId: a.id, name: a.name, notes: a.notes || '', at: v ? v.at : null,
+    return { agentId: a.id, name: a.name, notes: a.notes || '', at: v ? v.at : null, form: v ? (v.form || null) : null,
       viols: v ? v.violIds.map(id => this.violation(id)).filter(Boolean).map(x => ({ type: x.type, at: x.at })) : [] };
   }
   visitedRows(center) { return this.agentsOf(center).filter(a => this.db.visits[a.id]).map(a => this.visitRow(a)); }
@@ -149,8 +158,19 @@ class Store extends EventTarget {
     }
     return null;
   }
+  /* آخر زيارة للوكيل: الحالية أو من سجل الرحلات (مع الاستمارة) */
+  lastRow(agentId) {
+    const a = this.agent(agentId);
+    if (a && this.db.visits[agentId]) return this.visitRow(a);
+    for (let i = this.db.trips.length - 1; i >= 0; i--) {
+      const r = (this.db.trips[i].rows || []).find(x => x.agentId === agentId && x.at);
+      if (r) return r;
+    }
+    return null;
+  }
   agentReport(a) {
-    return [{ name: a.name, notes: a.notes || '', at: this.lastVisitAt(a.id),
+    const lr = this.lastRow(a.id);
+    return [{ name: a.name, notes: a.notes || '', at: this.lastVisitAt(a.id), form: lr ? lr.form : null,
       viols: this.db.violations.filter(x => x.agentId === a.id).sort((x, y) => y.at - x.at).map(x => ({ type: x.type, at: x.at })) }];
   }
   get lastTrip() { return this.db.trips[this.db.trips.length - 1]; }

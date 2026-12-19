@@ -1,7 +1,7 @@
-const CACHE = 'maysan-agents-v4';
+const CACHE = 'maysan-agents-v6';
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/data.js', 'js/util.js', 'js/tools.js', 'js/store.js', 'js/ui.js', 'js/views.js', 'js/views2.js', 'js/app.js',
+  'js/data.js', 'js/util.js', 'js/tools.js', 'js/store.js', 'js/ui.js', 'js/views.js', 'js/views2.js','js/form.js','icons/ministry-logo.png', 'js/app.js',
   'fonts/readex-arabic.woff2', 'fonts/readex-latin.woff2',
   'icons/icon-32.png', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'
 ];
